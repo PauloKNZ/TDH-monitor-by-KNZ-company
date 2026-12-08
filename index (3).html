@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Monitor THD — calidad de energía</title>
+<style>
+:root{--bg:#0f1b2d;--panel:#16263d;--line:#2a3f5f;--tx:#e8eef6;--mu:#8da2bd;--amb:#ffb454;--cy:#5cc8ff;--ok:#4ade80;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 Calibri,"Segoe UI",Arial,sans-serif}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:14px 22px;border-bottom:1px solid var(--line)}
+h1{font:700 21px Cambria,Georgia,serif;margin:0;flex:1 1 320px}h1 small{display:block;font:400 12.5px Calibri,Arial,sans-serif;color:var(--mu)}
+.lk{color:var(--cy);text-decoration:none;font-size:14px}.pill{padding:4px 12px;border-radius:99px;border:1px solid var(--line);font-size:13px;color:var(--mu)}
+.pill.on{color:var(--ok);border-color:var(--ok)}.pill.err{color:var(--bad);border-color:var(--bad)}
+main{display:grid;grid-template-columns:minmax(0,2fr) minmax(290px,1fr);gap:16px;padding:16px 22px;max-width:1300px;margin:auto}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card h2{font:600 14px Calibri,Arial,sans-serif;color:var(--mu);margin:0 0 8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+canvas{width:100%;display:block}#cv,#ci{height:170px}#cs,#ch{height:190px}
+.big{font:700 54px/1 Cambria,Georgia,serif;font-variant-numeric:tabular-nums}.big span{font-size:24px;color:var(--mu);margin-left:4px}
+.badge{display:inline-block;margin-top:8px;padding:4px 12px;border-radius:6px;font-weight:700;font-size:14px}
+.badge.ok{background:#12351f;color:var(--ok)}.badge.bad{background:#3d1a1a;color:var(--bad)}.badge.nt{background:#223650;color:var(--mu)}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-top:12px}.kpis div{font-size:12px;color:var(--mu)}
+.kpis b{display:block;font:600 18px Calibri,Arial,sans-serif;color:var(--tx);font-variant-numeric:tabular-nums}
+.warn{color:var(--amb);font-size:13px;margin:8px 0 0}
+label{display:flex;justify-content:space-between;font-size:13px;color:var(--mu);margin-top:8px}
+input[type=range]{width:100%;accent-color:var(--amb)}
+input[type=password],input[type=number]{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:6px;padding:7px 9px;font:inherit}
+.seg,.sg{display:flex;gap:6px}.seg{margin:6px 0}
+button{flex:1;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:6px;padding:7px;font:inherit;cursor:pointer}
+.sg button{flex:none;padding:3px 10px;font-size:12.5px}button.act{border-color:var(--amb);color:var(--amb)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+@media(max-width:900px){main{grid-template-columns:1fr}.two{grid-template-columns:1fr}}
+</style></head><body>
+<header>
+<h1>Monitor de armónicos (THD)<small>ESP32 · fs 7680 Hz · N 1024 · ventana de Hann · rms por Simpson · armónicos 2–25</small></h1>
+<a class="lk" href="laboratorio.html">Laboratorio matemático →</a><span class="pill" id="es" hidden></span><span class="pill" id="st">Simulación</span>
+</header>
+<main>
+<div class="col">
+<div class="card"><h2>Tensión — 2 ciclos (V)</h2><canvas id="cv"></canvas></div>
+<div class="card"><h2>Corriente — 2 ciclos (A)</h2><canvas id="ci"></canvas></div>
+<div class="two">
+<div class="card"><h2><span>Armónicos 2–25 (% de la fundamental)</span><span class="sg"><button id="sv" class="act">Tensión</button><button id="si">Corriente</button></span></h2><canvas id="cs"></canvas></div>
+<div class="card"><h2>THD en el tiempo (%)</h2><canvas id="ch"></canvas></div>
+</div></div>
+<div class="col">
+<div class="card"><h2>Tensión</h2><div class="big"><b id="tv_thd">0.0</b><span>%</span></div><div class="badge nt" id="tv_bd">Sin datos</div>
+<div class="kpis"><div>Vrms (Simpson)<b id="tv_rms">—</b></div><div>Frecuencia<b id="tv_f0">—</b></div><div>Fundamental / rms<b id="tv_q">—</b></div><div>THD máximo<b id="tv_mx">—</b></div></div></div>
+<div class="card"><h2>Corriente</h2><div class="big"><b id="ti_thd">0.0</b><span>%</span></div>
+<div class="kpis"><div>Irms (Simpson)<b id="ti_rms">—</b></div><div>Frecuencia<b id="ti_f0">—</b></div><div>Fundamental / rms<b id="ti_q">—</b></div><div>THD máximo<b id="ti_mx">—</b></div></div><p class="warn" id="ti_warn"></p></div>
+<div class="card"><h2>Fuente de datos</h2>
+<div class="seg"><button id="bs" class="act">Simulación</button><button id="bm">MQTT (nube)</button></div>
+<div id="pmq" hidden><label>Contraseña de WEB_THD</label><input type="password" id="mqp" autocomplete="off"><div class="seg" style="margin-top:8px"><button id="bq">Conectar</button></div></div>
+<div id="psim"><label>3.º armónico de tensión <span id="l3">5%</span></label><input type="range" id="a3" min="0" max="30" step="0.5" value="5">
+<label>5.º armónico de tensión <span id="l5">3%</span></label><input type="range" id="a5" min="0" max="30" step="0.5" value="3">
+<label>7.º armónico de tensión <span id="l7">2%</span></label><input type="range" id="a7" min="0" max="30" step="0.5" value="2">
+<label>Carga no lineal (corriente) <span id="lc">60%</span></label><input type="range" id="cl" min="0" max="100" step="5" value="60">
+<label>Ruido <span id="ln">0.5%</span></label><input type="range" id="an" min="0" max="5" step="0.1" value="0.5"></div>
+<label style="margin-top:12px">Límite THD de tensión (%) — IEEE 519, V ≤ 1 kV: 8%</label><input type="number" id="lim" value="8" min="1" max="20" step="0.5">
+<div class="seg" style="margin-top:10px"><button id="bp">Pausar</button></div></div>
+</div></main>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+const MQTT={host:"cc2177c1.ala.us-east-1.emqxsl.com",port:8084,user:"WEB_THD",pass:"",res:"unac/fiee/thd/grupo-pds/res",est:"unac/fiee/thd/grupo-pds/estado"};
+const $=id=>document.getElementById(id),N=1024,FS=7680,HM=25,C=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let mode="sim",paused=false,mq=null,ch="v",last=null,frame=0;const hist={v:[],i:[]},mx={v:0,i:0};
+// ---- mismo análisis que el firmware: Hann, FFT radix-2, interpolación parabólica, energía en ±2 bins, Simpson ----
+function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]]}}
+ for(let l=2;l<=n;l<<=1){const a=-2*Math.PI/l;for(let i=0;i<n;i+=l)for(let k=0;k<l/2;k++){const c=Math.cos(a*k),s=Math.sin(a*k),u=i+k,v=u+l/2,tr=re[v]*c-im[v]*s,ti=re[v]*s+im[v]*c;re[v]=re[u]-tr;im[v]=im[u]-ti;re[u]+=tr;im[u]+=ti}}}
+const HW=Float64Array.from({length:N},(_,n)=>.5-.5*Math.cos(2*Math.PI*n/(N-1))),SW2=HW.reduce((s,v)=>s+v*v,0);
+function an(x){const y=Float64Array.from(x),m=y.reduce((a,b)=>a+b,0)/N;for(let n=0;n<N;n++)y[n]-=m;
+ const Mi=N-2;let q=y[0]*y[0]+y[Mi]*y[Mi];for(let k=1;k<Mi;k++)q+=(k&1?4:2)*y[k]*y[k];const rms=Math.sqrt(q/(3*Mi));
+ const re=new Float64Array(N),im=new Float64Array(N);for(let n=0;n<N;n++)re[n]=y[n]*HW[n];fft(re,im);
+ const Mg=k=>Math.hypot(re[k],im[k]),eb=c=>{let e=0;for(let k=c-2;k<=c+2;k++)if(k>0&&k<N/2)e+=re[k]*re[k]+im[k]*im[k];return e};
+ const kmin=Math.floor(52.5*N/FS),kmax=Math.floor(67.5*N/FS)+1;let kp=kmin;for(let k=kmin;k<=kmax;k++)if(Mg(k)>Mg(kp))kp=k;
+ const la=Math.log(Mg(kp-1)+1e-9),lb=Math.log(Mg(kp)+1e-9),lc=Math.log(Mg(kp+1)+1e-9),kf=kp+.5*(la-lc)/(la-2*lb+lc),e1=eb(kp),h=[];let s=0;
+ for(let k=2;k<=HM;k++){const kc=Math.round(k*kf),eh=kc+2<N/2?eb(kc):0;h.push(100*Math.sqrt(eh/e1));s+=eh}
+ const a1=2*Math.sqrt(e1/(N*SW2));return{rms,f0:kf*FS/N,thd:100*Math.sqrt(s/e1),q:rms>0?100*(a1/Math.SQRT2)/rms:0,h,w:Array.from(y.slice(0,256))}}
+function sim(){const th=2*Math.PI*60/FS,ph=frame*.37,a3=+$("a3").value/100,a5=+$("a5").value/100,a7=+$("a7").value/100,cl=+$("cl").value/100,nz=+$("an").value/100,V=new Float64Array(N),I=new Float64Array(N);
+ for(let n=0;n<N;n++){const t=th*n+ph;V[n]=311*(Math.sin(t)+a3*Math.sin(3*t+.6)+a5*Math.sin(5*t+1.9)+a7*Math.sin(7*t+2.7)+nz*(Math.random()*2-1));
+  I[n]=1.2*(Math.sin(t-.2)+cl*(.6*Math.sin(3*t+.4)+.4*Math.sin(5*t+1.1)+.2*Math.sin(7*t+2))+nz*(Math.random()*2-1))}
+ return{fs:FS,n:N,up:Math.round(performance.now()/1000),v:an(V),i:an(I)}}
+// ---- dibujo ----
+function cv(id){const c=$(id),d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(c.width!==Math.round(w*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}const g=c.getContext("2d");g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);g.font="11px Calibri,Arial";return[g,w,h]}
+function grid(g,w,h,lo,hi,dg){g.strokeStyle=C("--line");g.fillStyle=C("--mu");g.lineWidth=1;for(let i=0;i<=4;i++){const y=6+(h-24)*i/4;g.beginPath();g.moveTo(42,y);g.lineTo(w-6,y);g.stroke();g.fillText((hi-(hi-lo)*i/4).toFixed(dg),2,y+4)}}
+function wave(id,w,col,dg){const[g,W,H]=cv(id),m=Math.max(1e-9,...w.map(Math.abs))*1.15;grid(g,W,H,-m,m,dg);g.strokeStyle=C(col);g.lineWidth=2;g.beginPath();
+ w.forEach((v,i)=>g[i?"lineTo":"moveTo"](42+(W-48)*i/(w.length-1),6+(H-24)*(1-(v+m)/(2*m))));g.stroke()}
+function bars(id,h,lim){const[g,w,H]=cv(id),hi=Math.max(lim||0,...h)*1.15||1,bw=(w-48)/h.length;grid(g,w,H,0,hi,0);
+ h.forEach((a,i)=>{g.fillStyle=C(lim&&a>lim?"--bad":"--cy");const bh=(H-24)*a/hi;g.fillRect(42+i*bw+1,H-18-bh,Math.max(bw-2,1),bh);if(i%2===0){g.fillStyle=C("--mu");g.fillText(i+2,42+i*bw+bw/2-5,H-5)}});
+ if(lim){g.strokeStyle=C("--bad");g.setLineDash([6,4]);const y=6+(H-24)*(1-lim/hi);g.beginPath();g.moveTo(42,y);g.lineTo(w-6,y);g.stroke();g.setLineDash([])}}
+function trend(id,a,L){const[g,w,H]=cv(id),hi=Math.max(L||0,...a,1)*1.2;grid(g,w,H,0,hi,1);
+ if(L){g.strokeStyle=C("--bad");g.setLineDash([6,4]);const y=6+(H-24)*(1-L/hi);g.beginPath();g.moveTo(42,y);g.lineTo(w-6,y);g.stroke();g.setLineDash([])}
+ g.strokeStyle=C("--amb");g.lineWidth=2;g.beginPath();a.forEach((v,i)=>g[i?"lineTo":"moveTo"](42+(w-48)*i/149,6+(H-24)*(1-v/hi)));g.stroke()}
+function draw(){if(!last)return;const L=+$("lim").value;wave("cv",last.v.w,"--amb",0);wave("ci",last.i.w,"--cy",2);
+ bars("cs",last[ch].h,ch==="v"?5:0);trend("ch",hist[ch],ch==="v"?L:0)}
+function kpi(p,d,u){$(p+"_thd").textContent=d.thd.toFixed(1);$(p+"_rms").textContent=d.rms.toFixed(u==="V"?1:3)+" "+u;$(p+"_f0").textContent=d.f0.toFixed(2)+" Hz";
+ $(p+"_q").textContent=d.q.toFixed(0)+" %";$(p+"_mx").textContent=mx[p==="tv"?"v":"i"].toFixed(1)+" %"}
+function show(r){if(paused)return;last=r;for(const k of["v","i"]){hist[k].push(r[k].thd);if(hist[k].length>150)hist[k].shift();mx[k]=Math.max(mx[k],r[k].thd)}
+ kpi("tv",r.v,"V");kpi("ti",r.i,"A");const L=+$("lim").value,ok=r.v.thd<=L&&r.v.h.every(x=>x<=5),b=$("tv_bd");
+ if(r.v.q<30){b.textContent="Sin señal de red válida";b.className="badge nt"}else{b.textContent=ok?"Cumple IEEE 519":"Excede IEEE 519";b.className="badge "+(ok?"ok":"bad")}
+ $("ti_warn").textContent=r.i.q<30?"Fundamental débil ("+r.i.q.toFixed(0)+" % del rms): revisa el sensor. Si el shunt está del lado de continua del puente, mide la corriente rectificada y este THD no es válido.":"";draw()}
+function setSt(t,c){$("st").textContent=t;$("st").className="pill "+c}
+function setEs(s){const e=$("es");e.hidden=false;e.textContent=s==="online"?"ESP32 en línea":"ESP32 desconectado";e.className="pill "+(s==="online"?"on":"err")}
+function setMode(m){mode=m;$("bs").className=m==="sim"?"act":"";$("bm").className=m==="mq"?"act":"";$("psim").hidden=m!=="sim";$("pmq").hidden=m!=="mq";
+ hist.v.length=hist.i.length=0;mx.v=mx.i=0;if(mq){mq.end(true);mq=null}$("es").hidden=true;setSt(m==="sim"?"Simulación":"Nube sin conectar","")}
+$("bs").onclick=()=>setMode("sim");$("bm").onclick=()=>setMode("mq");
+$("bp").onclick=()=>{paused=!paused;$("bp").textContent=paused?"Reanudar":"Pausar"};
+$("sv").onclick=()=>{ch="v";$("sv").className="act";$("si").className="";draw()};$("si").onclick=()=>{ch="i";$("si").className="act";$("sv").className="";draw()};
+try{$("mqp").value=localStorage.getItem("thd_mqp")||""}catch(_){}
+$("bq").onclick=()=>{const pw=$("mqp").value||MQTT.pass;if(!pw){setSt("Escribe la contraseña","err");return}try{localStorage.setItem("thd_mqp",pw)}catch(_){}
+ if(mq)mq.end(true);setSt("Conectando…","");
+ mq=mqtt.connect(`wss://${MQTT.host}:${MQTT.port}/mqtt`,{username:MQTT.user,password:pw,clientId:"web_"+Math.random().toString(16).slice(2,10),reconnectPeriod:3000,connectTimeout:8000});
+ mq.on("connect",()=>mq.subscribe([MQTT.res,MQTT.est],{qos:0},(err,g)=>{const bad=err||(g&&g.some(x=>x.qos===128));setSt(bad?"Sin permiso en el topic":"Conectado, esperando datos",bad?"err":"on")}));
+ mq.on("error",()=>setSt("Error de conexión","err"));mq.on("close",()=>{if(mode==="mq")setSt("Desconectado","err")});
+ mq.on("message",(t,m)=>{const s=m.toString();if(t===MQTT.est){setEs(s);return}try{const d=JSON.parse(s);if(d.v&&d.i&&Array.isArray(d.v.h)&&Array.isArray(d.v.w)){if($("st").textContent!=="Nube en vivo")setSt("Nube en vivo","on");show(d)}}catch(_){}})};
+[["a3","l3","%"],["a5","l5","%"],["a7","l7","%"],["cl","lc","%"],["an","ln","%"]].forEach(([a,l,u])=>$(a).oninput=()=>$(l).textContent=$(a).value+u);
+setInterval(()=>{if(mode==="sim"&&!paused){frame++;show(sim())}},800);addEventListener("resize",draw);
+</script></body></html>
